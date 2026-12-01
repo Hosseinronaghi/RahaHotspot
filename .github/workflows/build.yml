@@ -1,7 +1,7 @@
 name: Android RC build
 on: [push, pull_request, workflow_dispatch]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -37,7 +37,7 @@ jobs:
       - run: sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: RahaHotspot-rc9-debug
+          name: RahaHotspot-rc10-debug
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/debug/*.aab
@@ -47,3 +47,10 @@ jobs:
         with:
           name: Android-reports
           path: app/build/reports/
+
+      - name: Publish tested debug prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0-rc.10 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC10" --notes "Debug build. Hardware validation and stable signing pending."
