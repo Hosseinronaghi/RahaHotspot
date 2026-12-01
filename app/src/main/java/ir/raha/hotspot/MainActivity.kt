@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
  private var pending: Intent? = null
+ private var visible by mutableStateOf(false)
+ override fun onResume(){super.onResume();visible=true}
+ override fun onPause(){visible=false;super.onPause()}
  private val backupSettings = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
  if(uri!=null) runCatching {
  val prefs=getSharedPreferences("appearance",MODE_PRIVATE)
@@ -97,10 +100,10 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  val busy=active || state=="starting"
  fun toggle(on:Boolean){if(!on){stopService(Intent(this@MainActivity,FirewallService::class.java))}else{pending=Intent(this@MainActivity,FirewallService::class.java).setAction(FirewallService.START).putExtra("autoStopHotspot",autoStop).putExtra("minutes",minutes).putExtra("mode",mode.name).putStringArrayListExtra("packages",ArrayList(selected));val request=VpnService.prepare(this@MainActivity);if(request!=null)consent.launch(request)else{pending?.let{startForegroundService(it)};pending=null}}}
  LaunchedEffect(mode,selected,minutes){prefs.edit().putString("mode",mode.name).putStringSet("selected",selected).putInt("minutes",minutes).apply()}
- LaunchedEffect(hotspot){if(hotspot=="active" && autoStart && FirewallService.state=="idle" && VpnService.prepare(this@MainActivity)==null && (mode!=Mode.BLOCK || selected.isNotEmpty())) toggle(true)}
+ LaunchedEffect(hotspot,visible){if(visible && hotspot=="active" && autoStart && FirewallService.state=="idle" && VpnService.prepare(this@MainActivity)==null && (mode!=Mode.BLOCK || selected.isNotEmpty())) toggle(true)}
  fun modeName(m:Mode)=when(m){Mode.ALL->tr("Block all","مسدودسازی همه");Mode.ALLOW->tr("Allow selected","فهرست سفید");Mode.BLOCK->tr("Block selected","فهرست سیاه")}
  DisposableEffect(Unit){val monitor=HotspotMonitor(this@MainActivity){hotspot=it};monitor.start();onDispose{monitor.close()}}
- LaunchedEffect(Unit){while(true){state=FirewallService.state;bytes=FirewallService.bytes.get();packets=FirewallService.packets.get();remaining=FirewallService.remainingSeconds();history=getSharedPreferences("history",MODE_PRIVATE).getString("sessions","") ?: "";mobile=MobileCounters.read();delay(3000)}}
+ LaunchedEffect(visible){while(visible){state=FirewallService.state;bytes=FirewallService.bytes.get();packets=FirewallService.packets.get();remaining=FirewallService.remainingSeconds();history=getSharedPreferences("history",MODE_PRIVATE).getString("sessions","") ?: "";mobile=MobileCounters.read();delay(3000)}}
  Scaffold(bottomBar={NavigationBar { listOf(tr("Home","خانه"),tr("Apps","برنامه‌ها"),tr("Stats","آمار"),tr("Settings","تنظیمات")).forEachIndexed { i,label -> NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","▦","▥","⚙")[i],style=MaterialTheme.typography.titleLarge)},label={Text(label)}) } }}) { padding ->
  LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=16.dp)){
  item { Text(tr("Raha Hotspot","رها هات‌اسپات"),style=MaterialTheme.typography.headlineMedium) }
@@ -126,7 +129,7 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  item{Text(tr("Hotspot automation (Android 16+)","خودکارسازی هات‌اسپات (اندروید ۱۶ به بالا)"));Row(verticalAlignment=Alignment.CenterVertically){Switch(autoStart,{autoStart=it;prefs.edit().putBoolean("autoStartHotspot",it).apply()},enabled=android.os.Build.VERSION.SDK_INT>=36);Text(tr("Start when hotspot detected while app is open","شروع هنگام تشخیص هات‌اسپات در برنامه باز"))};Row(verticalAlignment=Alignment.CenterVertically){Switch(autoStop,{autoStop=it;prefs.edit().putBoolean("autoStopHotspot",it).apply()},enabled=android.os.Build.VERSION.SDK_INT>=36 && !busy);Text(tr("Stop when hotspot turns off","توقف هنگام خاموش شدن هات‌اسپات"))}}
  item{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(tr("Diagnostics","عیب‌یابی"),style=MaterialTheme.typography.titleMedium);Text("Android API: "+android.os.Build.VERSION.SDK_INT);Text("VPN: "+state);Text(tr("Last failure: ","آخرین خطا: ")+getSharedPreferences("diagnostics",MODE_PRIVATE).getString("lastFailure","—"));Text("Hotspot: "+hotspot);Text(tr("VPN permission: ","مجوز VPN: ")+(if(VpnService.prepare(this@MainActivity)==null)tr("Granted","داده شده") else tr("Required","نیازمند مجوز")));Text(tr("Leak and tethering tests require a real device","آزمون نشت و اشتراک اینترنت نیازمند دستگاه واقعی است"))}}}
  item{Text(tr("Settings backup","پشتیبان تنظیمات"));OutlinedButton(onClick={backupSettings.launch("raha-hotspot-settings.json")}){Text(tr("Export settings","پشتیبان‌گیری"))};OutlinedButton(enabled=!busy,onClick={restoreSettings.launch(arrayOf("application/json"))}){Text(tr("Restore settings","بازیابی تنظیمات"))};Text(tr("Restoring disables automation for safety.","بازیابی برای ایمنی خودکارسازی را غیرفعال می‌کند."))}
- item{Text("1.0.0 RC10")}}
+ item{Text("1.0.0 RC11")}}
  }
  }
  }

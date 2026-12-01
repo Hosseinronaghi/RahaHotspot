@@ -37,7 +37,7 @@ jobs:
       - run: sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: RahaHotspot-rc10-debug
+          name: RahaHotspot-rc11-debug
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/debug/*.aab
@@ -53,4 +53,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0-rc.10 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC10" --notes "Debug build. Hardware validation and stable signing pending."
+          gh release create v1.0.0-rc.11 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC11" --notes "Debug build. Hardware validation and stable signing pending."
