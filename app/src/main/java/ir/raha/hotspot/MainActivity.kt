@@ -44,9 +44,9 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  CompositionLocalProvider(LocalLayoutDirection provides if(fa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
  MaterialTheme(colorScheme=colors,typography=typography) {
  var tab by remember { mutableIntStateOf(0) }
- var mode by remember { mutableStateOf(Mode.ALL) }
- var selected by remember { mutableStateOf(setOf<String>()) }
- var minutes by remember { mutableIntStateOf(0) }
+ var mode by remember { mutableStateOf(runCatching { Mode.valueOf(prefs.getString("mode","ALL") ?: "ALL") }.getOrDefault(Mode.ALL)) }
+ var selected by remember { mutableStateOf(prefs.getStringSet("selected",emptySet())?.toSet() ?: emptySet()) }
+ var minutes by remember { mutableIntStateOf(prefs.getInt("minutes",0)) }
  var state by remember { mutableStateOf(FirewallService.state) }
  var bytes by remember { mutableLongStateOf(0) }
  var history by remember { mutableStateOf("") }
@@ -55,6 +55,8 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  var query by remember { mutableStateOf("") }
  val active=state=="active"
  val busy=active || state=="starting"
+ fun toggle(on:Boolean){if(!on){stopService(Intent(this@MainActivity,FirewallService::class.java))}else{pending=Intent(this@MainActivity,FirewallService::class.java).setAction(FirewallService.START).putExtra("minutes",minutes).putExtra("mode",mode.name).putStringArrayListExtra("packages",ArrayList(selected));val request=VpnService.prepare(this@MainActivity);if(request!=null)consent.launch(request)else{pending?.let{startForegroundService(it)};pending=null}}}
+ LaunchedEffect(mode,selected,minutes){prefs.edit().putString("mode",mode.name).putStringSet("selected",selected).putInt("minutes",minutes).apply()}
  fun modeName(m:Mode)=when(m){Mode.ALL->tr("Block all","مسدودسازی همه");Mode.ALLOW->tr("Allow selected","فهرست سفید");Mode.BLOCK->tr("Block selected","فهرست سیاه")}
  DisposableEffect(Unit){val monitor=HotspotMonitor(this@MainActivity){hotspot=it};monitor.start();onDispose{monitor.close()}}
  LaunchedEffect(Unit){while(true){state=FirewallService.state;bytes=FirewallService.bytes.get();history=getSharedPreferences("history",MODE_PRIVATE).getString("sessions","") ?: "";mobile=MobileCounters.read();delay(3000)}}
@@ -63,8 +65,9 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  item { Text(tr("Raha Hotspot","رها هات‌اسپات"),style=MaterialTheme.typography.headlineMedium) }
  when(tab){
  0->{
+ item { Button(onClick={toggle(!active)},enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),modifier=Modifier.fillMaxWidth().height(64.dp)){Text(if(active) tr("Stop protection","خاموش کردن محافظت") else tr("Start protection","روشن کردن محافظت"),style=MaterialTheme.typography.titleLarge)} }
  item { Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Column(Modifier.size(210.dp).border(5.dp,if(hotspot=="active") Color(0xFF16A36A) else MaterialTheme.colorScheme.outline,CircleShape),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Text("◉",style=MaterialTheme.typography.displayMedium);Text(when(hotspot){"active"->tr("Hotspot active","هات‌اسپات فعال");"inactive"->tr("Hotspot inactive","هات‌اسپات غیرفعال");else->tr("Hotspot unknown","وضعیت نامشخص")})}} }
- item { Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(tr("Internet control","کنترل اینترنت"),style=MaterialTheme.typography.titleMedium);Text(when(state){"active"->tr("Blocking active","محافظت فعال");"starting"->tr("Starting","در حال اتصال");"error","revoked"->tr("VPN stopped or failed","خطا یا توقف VPN");else->tr("Inactive","غیرفعال")})};Switch(checked=active,enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),onCheckedChange={on->if(!on){stopService(Intent(this@MainActivity,FirewallService::class.java))}else{pending=Intent(this@MainActivity,FirewallService::class.java).setAction(FirewallService.START).putExtra("minutes",minutes).putExtra("mode",mode.name).putStringArrayListExtra("packages",ArrayList(selected));val request=VpnService.prepare(this@MainActivity);if(request!=null)consent.launch(request)else{pending?.let{startForegroundService(it)};pending=null}}})};Text(modeName(mode));Text(tr("Dropped bytes: ","بایت مسدودشده: ")+bytes)}} }
+ item { Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(tr("Internet control","کنترل اینترنت"),style=MaterialTheme.typography.titleMedium);Text(when(state){"active"->tr("Blocking active","محافظت فعال");"starting"->tr("Starting","در حال اتصال");"error","revoked"->tr("VPN stopped or failed","خطا یا توقف VPN");else->tr("Inactive","غیرفعال")})};Switch(checked=active,enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),onCheckedChange={on->toggle(on)})};Text(modeName(mode));Text(tr("Dropped bytes: ","بایت مسدودشده: ")+bytes)}} }
  item { OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))},modifier=Modifier.fillMaxWidth()){Text(tr("Wireless settings","تنظیمات شبکه"))} }
  item { Text(tr("Experimental: hotspot compatibility is unverified. Internet may return if VPN stops. Another VPN may disconnect.","آزمایشی: سازگاری هات‌اسپات تأیید نشده است. با توقف VPN اینترنت ممکن است برقرار شود و VPN دیگر قطع شود."),style=MaterialTheme.typography.bodySmall) }
  }
@@ -76,7 +79,7 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  3->{item{Text(tr("Language","زبان"));listOf("system" to tr("Device language","زبان دستگاه"),"fa" to "فارسی","en" to "English").forEach{(v,l)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(language==v,{language=v;prefs.edit().putString("language",v).apply()});Text(l)}}}
  item{Text(tr("Appearance","ظاهر"));listOf("system" to tr("System","سیستم"),"light" to tr("Light","روشن"),"dark" to tr("Dark","تاریک")).forEach{(v,l)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(theme==v,{theme=v;prefs.edit().putString("theme",v).apply()});Text(l)}}}
  item{Text(tr("Auto stop (minutes)","توقف خودکار (دقیقه)"));listOf(0,15,30,60,120,480).chunked(3).forEach{group->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){group.forEach{n->FilterChip(minutes==n,{minutes=n},label={Text(if(n==0)tr("Unlimited","نامحدود") else n.toString())},enabled=!busy)}}}}
- item{Text("1.0.0 RC5")}}
+ item{Text("1.0.0 RC6")}}
  }
  }
  }
