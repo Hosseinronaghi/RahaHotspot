@@ -10,12 +10,14 @@ class FirewallService : VpnService() {
         const val STOP = "ir.raha.hotspot.STOP"
         @Volatile var state = "idle"; private set
         val packets = AtomicLong(); val bytes = AtomicLong()
+        @Volatile private var deadline = 0L
+        fun remainingSeconds():Long = if(deadline==0L) 0L else ((deadline-SystemClock.elapsedRealtime()+999)/1000).coerceAtLeast(0)
     }
     private var tun: ParcelFileDescriptor? = null
     private var worker: Thread? = null
     private var generation = 0
     private var started = 0L
-    @Volatile private var deadline = 0L
+    private var hotspotMonitor: HotspotMonitor? = null
     private var mode = Mode.ALL
     private val timeout = Runnable { shutdown() }
     private val main = Handler(Looper.getMainLooper())
@@ -47,6 +49,13 @@ class FirewallService : VpnService() {
             val minutes = intent.getIntExtra("minutes", 0).coerceIn(0, 1440)
             deadline = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60_000L else 0L
             if (minutes > 0) main.postDelayed(timeout, minutes * 60_000L)
+            if(intent.getBooleanExtra("autoStopHotspot",false)){
+                var seenActive=false
+                hotspotMonitor=HotspotMonitor(this){ status ->
+                    if(status=="active") seenActive=true
+                    if(status=="inactive" && seenActive) main.post { if(token==generation) shutdown() }
+                }.also { it.start() }
+            }
             refreshTile()
             worker = Thread {
                 try {
@@ -66,7 +75,7 @@ class FirewallService : VpnService() {
         } catch (_: Exception) { shutdown("error") }
         return START_NOT_STICKY
     }
-    private fun release() { if (started != 0L) { val prefs = getSharedPreferences("history", MODE_PRIVATE); val entry = "${System.currentTimeMillis()}|${SystemClock.elapsedRealtime()-started}|${packets.get()}|${bytes.get()}|$mode"; prefs.edit().putString("sessions", (listOf(entry) + (prefs.getString("sessions", "") ?: "").lineSequence().filter { it.isNotBlank() }.toList()).take(50).joinToString("\n")).apply(); started = 0L }; main.removeCallbacks(timeout); generation++; worker?.interrupt(); worker = null; try { tun?.close() } catch (_: Exception) {}; tun = null }
+    private fun release() { hotspotMonitor?.close(); hotspotMonitor=null; deadline=0L; if (started != 0L) { val prefs = getSharedPreferences("history", MODE_PRIVATE); val entry = "${System.currentTimeMillis()}|${SystemClock.elapsedRealtime()-started}|${packets.get()}|${bytes.get()}|$mode"; prefs.edit().putString("sessions", (listOf(entry) + (prefs.getString("sessions", "") ?: "").lineSequence().filter { it.isNotBlank() }.toList()).take(50).joinToString("\n")).apply(); started = 0L }; main.removeCallbacks(timeout); generation++; worker?.interrupt(); worker = null; try { tun?.close() } catch (_: Exception) {}; tun = null }
     private fun shutdown(result: String = "idle") { release(); state = result; refreshTile(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     private fun refreshTile() { android.service.quicksettings.TileService.requestListeningState(this, android.content.ComponentName(this, FirewallTile::class.java)) }
     override fun onRevoke() { main.post { shutdown("revoked") } }

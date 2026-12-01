@@ -52,16 +52,20 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  var history by remember { mutableStateOf("") }
  var mobile by remember { mutableStateOf(MobileCounters.read()) }
  var hotspot by remember { mutableStateOf("unknown") }
+ var autoStop by remember { mutableStateOf(prefs.getBoolean("autoStopHotspot",false)) }
+ var autoStart by remember { mutableStateOf(prefs.getBoolean("autoStartHotspot",false)) }
+ var remaining by remember { mutableLongStateOf(0) }
  var query by remember { mutableStateOf("") }
  var sortByPackage by remember { mutableStateOf(false) }
  var packets by remember { mutableLongStateOf(0) }
  val active=state=="active"
  val busy=active || state=="starting"
- fun toggle(on:Boolean){if(!on){stopService(Intent(this@MainActivity,FirewallService::class.java))}else{pending=Intent(this@MainActivity,FirewallService::class.java).setAction(FirewallService.START).putExtra("minutes",minutes).putExtra("mode",mode.name).putStringArrayListExtra("packages",ArrayList(selected));val request=VpnService.prepare(this@MainActivity);if(request!=null)consent.launch(request)else{pending?.let{startForegroundService(it)};pending=null}}}
+ fun toggle(on:Boolean){if(!on){stopService(Intent(this@MainActivity,FirewallService::class.java))}else{pending=Intent(this@MainActivity,FirewallService::class.java).setAction(FirewallService.START).putExtra("autoStopHotspot",autoStop).putExtra("minutes",minutes).putExtra("mode",mode.name).putStringArrayListExtra("packages",ArrayList(selected));val request=VpnService.prepare(this@MainActivity);if(request!=null)consent.launch(request)else{pending?.let{startForegroundService(it)};pending=null}}}
  LaunchedEffect(mode,selected,minutes){prefs.edit().putString("mode",mode.name).putStringSet("selected",selected).putInt("minutes",minutes).apply()}
+ LaunchedEffect(hotspot){if(hotspot=="active" && autoStart && FirewallService.state=="idle" && VpnService.prepare(this@MainActivity)==null && (mode!=Mode.BLOCK || selected.isNotEmpty())) toggle(true)}
  fun modeName(m:Mode)=when(m){Mode.ALL->tr("Block all","مسدودسازی همه");Mode.ALLOW->tr("Allow selected","فهرست سفید");Mode.BLOCK->tr("Block selected","فهرست سیاه")}
  DisposableEffect(Unit){val monitor=HotspotMonitor(this@MainActivity){hotspot=it};monitor.start();onDispose{monitor.close()}}
- LaunchedEffect(Unit){while(true){state=FirewallService.state;bytes=FirewallService.bytes.get();packets=FirewallService.packets.get();history=getSharedPreferences("history",MODE_PRIVATE).getString("sessions","") ?: "";mobile=MobileCounters.read();delay(3000)}}
+ LaunchedEffect(Unit){while(true){state=FirewallService.state;bytes=FirewallService.bytes.get();packets=FirewallService.packets.get();remaining=FirewallService.remainingSeconds();history=getSharedPreferences("history",MODE_PRIVATE).getString("sessions","") ?: "";mobile=MobileCounters.read();delay(3000)}}
  Scaffold(bottomBar={NavigationBar { listOf(tr("Home","خانه"),tr("Apps","برنامه‌ها"),tr("Stats","آمار"),tr("Settings","تنظیمات")).forEachIndexed { i,label -> NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","▦","▥","⚙")[i],style=MaterialTheme.typography.titleLarge)},label={Text(label)}) } }}) { padding ->
  LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=16.dp)){
  item { Text(tr("Raha Hotspot","رها هات‌اسپات"),style=MaterialTheme.typography.headlineMedium) }
@@ -69,7 +73,7 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  0->{
  item { Button(onClick={toggle(!active)},enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),modifier=Modifier.fillMaxWidth().height(64.dp)){Text(if(active) tr("Stop protection","خاموش کردن محافظت") else tr("Start protection","روشن کردن محافظت"),style=MaterialTheme.typography.titleLarge)} }
  item { Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Column(Modifier.size(210.dp).border(5.dp,if(hotspot=="active") Color(0xFF16A36A) else MaterialTheme.colorScheme.outline,CircleShape),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){Text("◉",style=MaterialTheme.typography.displayMedium);Text(when(hotspot){"active"->tr("Hotspot active","هات‌اسپات فعال");"inactive"->tr("Hotspot inactive","هات‌اسپات غیرفعال");else->tr("Hotspot unknown","وضعیت نامشخص")})}} }
- item { Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(tr("Internet control","کنترل اینترنت"),style=MaterialTheme.typography.titleMedium);Text(when(state){"active"->tr("Blocking active","محافظت فعال");"starting"->tr("Starting","در حال اتصال");"error","revoked"->tr("VPN stopped or failed","خطا یا توقف VPN");else->tr("Inactive","غیرفعال")})};Switch(checked=active,enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),onCheckedChange={on->toggle(on)})};Text(modeName(mode));Text(tr("Dropped bytes: ","بایت مسدودشده: ")+bytes);Text(tr("Dropped packets: ","بسته‌های مسدودشده: ")+packets)}} }
+ item { Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(tr("Internet control","کنترل اینترنت"),style=MaterialTheme.typography.titleMedium);Text(when(state){"active"->tr("Blocking active","محافظت فعال");"starting"->tr("Starting","در حال اتصال");"error","revoked"->tr("VPN stopped or failed","خطا یا توقف VPN");else->tr("Inactive","غیرفعال")})};Switch(checked=active,enabled=state!="starting" && (active || mode!=Mode.BLOCK || selected.isNotEmpty()),onCheckedChange={on->toggle(on)})};Text(modeName(mode));if(active && remaining>0) Text(tr("Remaining seconds: ","ثانیه باقی‌مانده: ")+remaining);Text(tr("Dropped bytes: ","بایت مسدودشده: ")+bytes);Text(tr("Dropped packets: ","بسته‌های مسدودشده: ")+packets)}} }
  item { OutlinedButton(onClick={startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))},modifier=Modifier.fillMaxWidth()){Text(tr("Wireless settings","تنظیمات شبکه"))} }
  item { Text(tr("Experimental: hotspot compatibility is unverified. Internet may return if VPN stops. Another VPN may disconnect.","آزمایشی: سازگاری هات‌اسپات تأیید نشده است. با توقف VPN اینترنت ممکن است برقرار شود و VPN دیگر قطع شود."),style=MaterialTheme.typography.bodySmall) }
  }
@@ -81,7 +85,8 @@ val typography = defaults.copy(displayLarge=defaults.displayLarge.copy(fontFamil
  3->{item{Text(tr("Language","زبان"));listOf("system" to tr("Device language","زبان دستگاه"),"fa" to "فارسی","en" to "English").forEach{(v,l)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(language==v,{language=v;prefs.edit().putString("language",v).apply()});Text(l)}}}
  item{Text(tr("Appearance","ظاهر"));listOf("system" to tr("System","سیستم"),"light" to tr("Light","روشن"),"dark" to tr("Dark","تاریک")).forEach{(v,l)->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(theme==v,{theme=v;prefs.edit().putString("theme",v).apply()});Text(l)}}}
  item{Text(tr("Auto stop (minutes)","توقف خودکار (دقیقه)"));listOf(0,15,30,60,120,480).chunked(3).forEach{group->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){group.forEach{n->FilterChip(minutes==n,{minutes=n},label={Text(if(n==0)tr("Unlimited","نامحدود") else n.toString())},enabled=!busy)}}}}
- item{Text("1.0.0 RC6")}}
+ item{Text(tr("Hotspot automation (Android 16+)","خودکارسازی هات‌اسپات (اندروید ۱۶ به بالا)"));Row(verticalAlignment=Alignment.CenterVertically){Switch(autoStart,{autoStart=it;prefs.edit().putBoolean("autoStartHotspot",it).apply()},enabled=android.os.Build.VERSION.SDK_INT>=36);Text(tr("Start when hotspot detected while app is open","شروع هنگام تشخیص هات‌اسپات در برنامه باز"))};Row(verticalAlignment=Alignment.CenterVertically){Switch(autoStop,{autoStop=it;prefs.edit().putBoolean("autoStopHotspot",it).apply()},enabled=android.os.Build.VERSION.SDK_INT>=36 && !busy);Text(tr("Stop when hotspot turns off","توقف هنگام خاموش شدن هات‌اسپات"))}}
+ item{Text("1.0.0 RC7")}}
  }
  }
  }
