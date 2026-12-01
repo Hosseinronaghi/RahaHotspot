@@ -27,6 +27,24 @@ jobs:
           curl --fail --location --retry 3 "$base/OFL.txt" -o app/src/main/assets/licenses/Vazirmatn-OFL.txt
           test -s app/src/main/res/font/vazirmatn_regular.ttf
           test -s app/src/main/res/font/vazirmatn_bold.ttf
+      - name: Configure optional persistent signing
+        env:
+          KEYSTORE_B64: ${{ secrets.RAHA_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.RAHA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RAHA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RAHA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/raha.jks"
+            {
+              echo "RAHA_KEYSTORE=$RUNNER_TEMP/raha.jks"
+              echo "RAHA_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "RAHA_KEY_ALIAS=$KEY_ALIAS"
+              echo "RAHA_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          fi
       - run: gradle :app:compileDebugKotlin :app:assembleDebug :app:bundleDebug :app:testDebugUnitTest
       - name: Android Lint
         run: |
@@ -34,14 +52,16 @@ jobs:
             cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
             exit 1
           }
+      - run: "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > SIGNING.txt
       - run: sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: RahaHotspot-rc11-debug
+          name: RahaHotspot-rc12-debug
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/debug/*.aab
             SHA256SUMS
+            SIGNING.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -53,4 +73,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0-rc.11 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC11" --notes "Debug build. Hardware validation and stable signing pending."
+          gh release create v1.0.0-rc.12 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS SIGNING.txt --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC12" --notes "Debug build. Hardware validation and stable signing pending."
