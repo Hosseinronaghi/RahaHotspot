@@ -63,7 +63,9 @@ class FirewallService : VpnService() {
                     val polls = arrayOf(android.system.StructPollfd().apply { fd = descriptor.fileDescriptor; events = android.system.OsConstants.POLLIN.toShort() })
                     while (!Thread.currentThread().isInterrupted) {
                         polls[0].revents = 0
-                        if (android.system.Os.poll(polls, 10000) == 0) continue
+                        if (deadline != 0L && SystemClock.elapsedRealtime() >= deadline) { main.post { if (token == generation) shutdown() }; break }
+                        val ready = try { android.system.Os.poll(polls, 10000) } catch (e: android.system.ErrnoException) { if(e.errno==android.system.OsConstants.EINTR) continue else throw e }
+                        if (ready == 0) continue
                         if ((polls[0].revents.toInt() and android.system.OsConstants.POLLIN) == 0) error("TUN unavailable")
                         val count = try { android.system.Os.read(descriptor.fileDescriptor, buffer, 0, buffer.size) } catch (e: android.system.ErrnoException) { if (e.errno == android.system.OsConstants.EAGAIN || e.errno == android.system.OsConstants.EINTR) continue else throw e }
                         if (count <= 0) error("TUN closed")
@@ -76,7 +78,7 @@ class FirewallService : VpnService() {
         return START_NOT_STICKY
     }
     private fun release() { hotspotMonitor?.close(); hotspotMonitor=null; deadline=0L; if (started != 0L) { val prefs = getSharedPreferences("history", MODE_PRIVATE); val entry = "${System.currentTimeMillis()}|${SystemClock.elapsedRealtime()-started}|${packets.get()}|${bytes.get()}|$mode"; prefs.edit().putString("sessions", (listOf(entry) + (prefs.getString("sessions", "") ?: "").lineSequence().filter { it.isNotBlank() }.toList()).take(50).joinToString("\n")).apply(); started = 0L }; main.removeCallbacks(timeout); generation++; worker?.interrupt(); worker = null; try { tun?.close() } catch (_: Exception) {}; tun = null }
-    private fun shutdown(result: String = "idle") { release(); state = result; refreshTile(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+    private fun shutdown(result: String = "idle") { if(result=="error" || result=="revoked") getSharedPreferences("diagnostics",MODE_PRIVATE).edit().putString("lastFailure",result+" @ "+System.currentTimeMillis()).apply(); release(); state = result; refreshTile(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     private fun refreshTile() { android.service.quicksettings.TileService.requestListeningState(this, android.content.ComponentName(this, FirewallTile::class.java)) }
     override fun onRevoke() { main.post { shutdown("revoked") } }
     override fun onDestroy() { release(); if (state == "active" || state == "starting") state = "idle"; refreshTile(); super.onDestroy() }
