@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android { namespace = "ir.raha.hotspot"; compileSdk = 36
- defaultConfig { applicationId = "ir.raha.hotspot"; minSdk = 29; targetSdk = 36; versionCode = 111; versionName = "1.0.0-rc.12" }
+ defaultConfig { applicationId = "ir.raha.hotspot"; minSdk = 29; targetSdk = 36; versionCode = 112; versionName = "1.0.0-rc.13" }
  signingConfigs {
   if (System.getenv("RAHA_KEYSTORE") != null) {
    create("persistent") {

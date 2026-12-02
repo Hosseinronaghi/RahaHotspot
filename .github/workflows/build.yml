@@ -52,11 +52,13 @@ jobs:
             cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
             exit 1
           }
-      - run: "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > SIGNING.txt
+      - name: Verify APK certificate
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > SIGNING.txt
       - run: sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: RahaHotspot-rc12-debug
+          name: RahaHotspot-rc13-debug
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/bundle/debug/*.aab
@@ -73,4 +75,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0-rc.12 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS SIGNING.txt --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC12" --notes "Debug build. Hardware validation and stable signing pending."
+          gh release create v1.0.0-rc.13 app/build/outputs/apk/debug/*.apk app/build/outputs/bundle/debug/*.aab SHA256SUMS SIGNING.txt --target "$GITHUB_SHA" --prerelease --title "Raha Hotspot RC13" --notes "Debug build. Hardware validation and stable signing pending."
